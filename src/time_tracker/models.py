@@ -71,11 +71,11 @@ class TimeEntry(BaseModel):
         self.end_time = now
         self.status = EntryStatus.COMPLETED
         if self.paused_microseconds:
-            # Older readers deduct only whole seconds. Round work once, then
-            # save the deduction that gives those readers the same duration.
-            elapsed_seconds = int(_elapsed(self.start_time, now).total_seconds())
-            self.paused_duration = elapsed_seconds - self.duration_seconds
+            # Older readers ignore fractions. Deduct any second that dropping
+            # the remainder would add, even if the local clock moved back.
+            worked_seconds = self.duration_seconds
             self.paused_microseconds = 0
+            self.paused_duration += self.duration_seconds - worked_seconds
     
     @property
     def duration_seconds(self) -> int:

@@ -108,6 +108,13 @@ class TimeAccountingTests(unittest.TestCase):
         self.assertNotIn("paused_microseconds", row)
         self.assertEqual(row["paused_duration"], 1)
 
+    def test_stop_when_local_clock_falls_back_during_pause(self):
+        # The break lasts 10m 0.5s, but the local clock rolls back an hour
+        # between the pause at 01:50 and the stop at 01:00:00.500.
+        self.now = datetime(2026, 11, 1, 1, 20)
+        self.check_timer([(timedelta(minutes=30), "pause"),
+                          (timedelta(minutes=-50, milliseconds=500), "stop")])
+
     def test_aware_pause_spans_repeated_hour(self):
         zone = ZoneInfo("America/New_York")
         store = TimeStore(self.directory)
