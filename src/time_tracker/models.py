@@ -29,8 +29,8 @@ class TimeEntry(BaseModel):
     tags: list[str] = Field(default_factory=list)
     start_time: datetime
     end_time: Optional[datetime] = None
-    paused_duration: int = 0  # whole seconds in finished pauses
-    paused_microseconds: int = 0  # remainder, so short pauses don't round down
+    paused_duration: int = 0  # whole seconds deducted from elapsed time
+    paused_microseconds: int = 0  # carry fractions while the timer is active
     paused_at: Optional[datetime] = None
     status: EntryStatus = EntryStatus.RUNNING
     notes: Optional[str] = None
@@ -63,6 +63,19 @@ class TimeEntry(BaseModel):
         self.paused_duration = paused // timedelta(seconds=1)
         self.paused_microseconds = paused.microseconds
         self.paused_at = None
+
+    def complete(self, now: datetime) -> None:
+        """Freeze worked seconds in the original completed-entry format."""
+        if self.status == EntryStatus.PAUSED:
+            self.finish_pause(now)
+        self.end_time = now
+        self.status = EntryStatus.COMPLETED
+        if self.paused_microseconds:
+            # Older readers deduct only whole seconds. Round work once, then
+            # save the deduction that gives those readers the same duration.
+            elapsed_seconds = int(_elapsed(self.start_time, now).total_seconds())
+            self.paused_duration = elapsed_seconds - self.duration_seconds
+            self.paused_microseconds = 0
     
     @property
     def duration_seconds(self) -> int:

@@ -100,6 +100,14 @@ class TimeAccountingTests(unittest.TestCase):
         self.check_timer([(timedelta(milliseconds=600), "pause"), (timedelta(milliseconds=850), "resume"),
                           (timedelta(milliseconds=400), "pause"), (timedelta(milliseconds=850), "stop")])
 
+    def test_completed_duration_survives_an_older_client_rewrite(self):
+        self.check_timer([(timedelta(milliseconds=1600), "pause"), (timedelta(milliseconds=600), "stop")])
+        row = json.loads(TimeStore(self.directory).entries_file.read_text(encoding="utf-8"))
+        # Older clients retain only the whole-second deduction on rewrite.
+        self.assertNotIn("paused_at", row)
+        self.assertNotIn("paused_microseconds", row)
+        self.assertEqual(row["paused_duration"], 1)
+
     def test_aware_pause_spans_repeated_hour(self):
         zone = ZoneInfo("America/New_York")
         store = TimeStore(self.directory)

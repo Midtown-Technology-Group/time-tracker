@@ -111,17 +111,19 @@ Time entries are stored locally in:
 
 JSONL format = human-readable, append-only, easy to backup or sync.
 
-Timers record `paused_at` during a break. Finished breaks accumulate in
-`paused_duration` (whole seconds) and, when needed, `paused_microseconds`
-(the fractional remainder). Use the same version throughout a timer so an
-older client doesn't discard these fields.
+Active timers record `paused_at` during a break and carry fractional seconds
+in `paused_microseconds` when needed. Use the same version throughout a timer
+so an older client doesn't discard these fields. Stopping saves the original
+completed-entry format. The whole-second deduction in `paused_duration`
+preserves the worked seconds even when an older client reads the entry.
 
 There is no history migration. Earlier completed entries retain their saved
 dates and accounting. An older paused timer without `paused_at` stores worked
 seconds in `paused_duration`. Resume and stop preserve that amount, or leave
 the file unchanged if it exceeds the time since the saved start. An earlier
-resume may have overwritten the original start. The missing timestamp and
-past billing errors cannot be reliably reconstructed from that record.
+resume may have overwritten the original start. A timer already running
+after an older resume can still show incorrect or negative time. The missing
+timestamp and past billing errors cannot be reliably reconstructed.
 
 ## Integration with GTD
 

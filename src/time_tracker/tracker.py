@@ -51,12 +51,7 @@ class TimeTracker:
         if not active:
             raise RuntimeError("No active time entry. Start one with 'tt start <task>'")
         
-        now = datetime.now(active.start_time.tzinfo)
-        if active.status == EntryStatus.PAUSED:
-            active.finish_pause(now)
-
-        active.end_time = now
-        active.status = EntryStatus.COMPLETED
+        active.complete(datetime.now(active.start_time.tzinfo))
         if notes:
             active.notes = notes
         
