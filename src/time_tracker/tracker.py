@@ -51,12 +51,7 @@ class TimeTracker:
         if not active:
             raise RuntimeError("No active time entry. Start one with 'tt start <task>'")
         
-        if active.status == EntryStatus.PAUSED:
-            # Already paused, just finalize
-            pass
-        
-        active.end_time = datetime.now()
-        active.status = EntryStatus.COMPLETED
+        active.complete(datetime.now(active.start_time.tzinfo))
         if notes:
             active.notes = notes
         
@@ -72,9 +67,7 @@ class TimeTracker:
         if active.status == EntryStatus.PAUSED:
             raise RuntimeError("Already paused")
         
-        # Calculate elapsed since start/resume
-        elapsed = (datetime.now() - active.start_time).total_seconds()
-        active.paused_duration += int(elapsed)
+        active.paused_at = datetime.now(active.start_time.tzinfo)
         active.status = EntryStatus.PAUSED
         
         self.store.update_entry(active)
@@ -89,8 +82,7 @@ class TimeTracker:
         if active.status != EntryStatus.PAUSED:
             raise RuntimeError("Entry is not paused")
         
-        # Reset start time to now, keep paused_duration
-        active.start_time = datetime.now()
+        active.finish_pause(datetime.now(active.start_time.tzinfo))
         active.status = EntryStatus.RUNNING
         
         self.store.update_entry(active)
@@ -121,16 +113,15 @@ class TimeTracker:
         billable: bool = False,
     ) -> TimeEntry:
         """Add time manually (e.g., '2h30m' or '1.5h')."""
-        seconds = self._parse_duration(duration)
-        
+        length = timedelta(seconds=self._parse_duration(duration))
+
         if date is None:
-            entry_date = datetime.now()
+            end_time = datetime.now()
+            start_time = end_time - length
         else:
-            entry_date = datetime.strptime(date, "%Y-%m-%d")
-        
-        # Create entry that starts in past and is already completed
-        end_time = entry_date
-        start_time = end_time - timedelta(seconds=seconds)
+            # Reports and exports attribute the whole entry to its start date.
+            start_time = datetime.strptime(date, "%Y-%m-%d")
+            end_time = start_time + length
         
         entry = TimeEntry(
             task=task,

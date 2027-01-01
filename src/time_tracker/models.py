@@ -1,8 +1,17 @@
 """Data models for time tracking."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
+
+
+def _elapsed(start: datetime, end: datetime) -> timedelta:
+    # Measure aware intervals across DST in UTC. Historical naive timestamps
+    # retain their original wall-clock basis.
+    if start.utcoffset() is not None and end.utcoffset() is not None:
+        start = start.astimezone(timezone.utc)
+        end = end.astimezone(timezone.utc)
+    return end - start
 
 
 class EntryStatus(str, Enum):
@@ -20,24 +29,62 @@ class TimeEntry(BaseModel):
     tags: list[str] = Field(default_factory=list)
     start_time: datetime
     end_time: Optional[datetime] = None
-    paused_duration: int = 0  # seconds
+    paused_duration: int = 0  # whole seconds deducted from elapsed time
+    paused_microseconds: int = 0  # carry fractions while the timer is active
+    paused_at: Optional[datetime] = None
     status: EntryStatus = EntryStatus.RUNNING
     notes: Optional[str] = None
     hourly_rate: Optional[float] = None  # For billable time
     billable: bool = False
+
+    @model_serializer(mode="wrap")
+    def serialize_entry(self, handler):
+        """Keep the original JSON shape for entries without new pause data."""
+        data = handler(self)
+        if self.paused_at is None:
+            data.pop("paused_at", None)
+        if not self.paused_microseconds:
+            data.pop("paused_microseconds", None)
+        return data
+
+    @property
+    def _paused_time(self) -> timedelta:
+        return timedelta(seconds=self.paused_duration, microseconds=self.paused_microseconds)
+
+    def finish_pause(self, now: datetime) -> None:
+        """Account for the open break once, on either resume or stop."""
+        if self.paused_at is None:
+            # Older paused timers saved whole seconds worked and no boundary.
+            paused = _elapsed(self.start_time, now) - self._paused_time
+            if paused < timedelta():
+                raise RuntimeError("Cannot reconcile prior work with the saved timer start")
+        else:
+            paused = self._paused_time + _elapsed(self.paused_at, now)
+        self.paused_duration = paused // timedelta(seconds=1)
+        self.paused_microseconds = paused.microseconds
+        self.paused_at = None
+
+    def complete(self, now: datetime) -> None:
+        """Freeze worked seconds in the original completed-entry format."""
+        if self.status == EntryStatus.PAUSED:
+            self.finish_pause(now)
+        self.end_time = now
+        self.status = EntryStatus.COMPLETED
+        if self.paused_microseconds:
+            # Older readers ignore fractions. Deduct any second that dropping
+            # the remainder would add, even if the local clock moved back.
+            worked_seconds = self.duration_seconds
+            self.paused_microseconds = 0
+            self.paused_duration += self.duration_seconds - worked_seconds
     
     @property
     def duration_seconds(self) -> int:
         """Calculate total duration in seconds."""
-        start = self.start_time
-        end = self.end_time or datetime.now(start.tzinfo)
-        # UTC subtraction measures elapsed time even across a repeated DST hour.
-        # Keep historical naive timestamps on their original wall-clock basis.
-        if start.utcoffset() is not None and end.utcoffset() is not None:
-            start = start.astimezone(timezone.utc)
-            end = end.astimezone(timezone.utc)
-        elapsed = (end - start).total_seconds()
-        return int(elapsed - self.paused_duration)
+        if self.status == EntryStatus.PAUSED and self.paused_at is None:
+            return self.paused_duration  # legacy paused timer, see finish_pause
+        end = self.end_time or self.paused_at or datetime.now(self.start_time.tzinfo)
+        worked = _elapsed(self.start_time, end) - self._paused_time
+        return int(worked.total_seconds())
     
     @property
     def duration_formatted(self) -> str:
