@@ -23,12 +23,15 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v6
         with:
           python-version: '3.12'
-      - name: Install pinned coverage tool
-        run: 'python -m pip install --only-binary :all: coverage==7.10.7 ggshield==1.56.1'
+      - name: Install pinned gate tools and application test dependencies
+        run: 'python -m pip install --only-binary :all: coverage==7.10.7 ggshield==1.56.1 -e ".[dev]"'
       - name: Measure real gate and test subprocess coverage
         run: |
           mkdir -p build/secret-gate-coverage
           python -m coverage run --rcfile=.coveragerc.secret-gate scripts/test_secret_gate.py -q
+      - name: Measure application tests and combine both suites
+        run: |
+          python -m coverage run --rcfile=.coveragerc.secret-gate -m unittest discover -s tests -v
           python -m coverage combine --rcfile=.coveragerc.secret-gate
           python -m coverage xml --rcfile=.coveragerc.secret-gate
       - name: Upload exact-run coverage
