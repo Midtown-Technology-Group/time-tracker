@@ -93,7 +93,7 @@ class TimerCorrectnessTests(unittest.TestCase):
         with patch.object(cli, "get_tracker", return_value=self.tracker):
             result = runner.invoke(cli.app, ["add", "Synthetic", "2h30m", "-d", "2026-10-29", "-b"])
             self.assertEqual(result.exit_code, 0, result.output)
-            result = runner.invoke(cli.app, ["export", str(output), "-s", "2026-10-28",
+            result = runner.invoke(cli.app, ["export", str(output), "-s", "2026-10-29",
                                            "-e", "2026-10-29", "-f", "json"])
             self.assertEqual(result.exit_code, 0, result.output)
         self.assertTrue(output.exists())
